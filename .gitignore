@@ -19,3 +19,6 @@ pruebas_reales/
 resources/admin.json
 # Cuentas de los usuarios (huellas de sus claves): van en el instalador, nunca a GitHub
 resources/usuarios_integrados.json
+# Lector del renombrador (Tesseract 5.5 + Poppler, ~93 MB, sacados de
+# renombrar_contratos.exe): va en el instalador, no en el repositorio.
+resources/ocr/

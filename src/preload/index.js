@@ -36,8 +36,13 @@ contextBridge.exposeInMainWorld('api', {
   onedriveEstado:   ()        => ipcRenderer.invoke('onedrive-estado'),
   onedriveConectar: (enlace)  => ipcRenderer.invoke('onedrive-conectar', enlace),
   // renombrar
+  pickPdfs:         ()        => ipcRenderer.invoke('pick-pdfs'),
   renombrarListar:  (carpeta) => ipcRenderer.invoke('renombrar-listar', carpeta),
-  leerArchivo:      (ruta)    => ipcRenderer.invoke('leer-archivo', ruta),
-  ocrImagen:        (bytes)   => ipcRenderer.invoke('ocr-imagen', bytes),
-  renombrarAplicar: (opts)    => ipcRenderer.invoke('renombrar-aplicar', opts),
+  renombrarEjecutar:(pdfs)    => ipcRenderer.invoke('renombrar-ejecutar', pdfs),
+  renombrarDetener: ()        => ipcRenderer.invoke('renombrar-detener'),
+  onRenombrarProgreso: (fn) => {
+    const h = (_e, msg) => fn(msg)
+    ipcRenderer.on('renombrar-progreso', h)
+    return () => ipcRenderer.removeListener('renombrar-progreso', h)
+  },
 })

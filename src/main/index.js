@@ -11,7 +11,7 @@ import PizZip from 'pizzip'
 import { readDjWorkbook, buildDjPdf } from './dj.js'
 import * as usuarios from './usuarios.js'
 import { buscarContratos, fuenteLocal } from './buscador.js'
-import { aplicar, cerrarOcr, listarPdfs, ocrImagen } from './renombrador.js'
+import { listarPdfs, pedirDetener, programasOcr, renombrar } from './renombrador.js'
 import { conectar as conectarOneDrive, enlaceGuardado, fuenteOneDrive } from './onedrive.js'
 
 const VITE_DEV_SERVER_URL = process.env['VITE_DEV_SERVER_URL']
@@ -30,7 +30,8 @@ const PANTALLA_DE = {
   'dj-load-excel': 'dj', 'dj-generate': 'dj',
   'save-settings': 'settings', 'open-manual': ['bulk', 'single', 'dj', 'settings'],
   'buscar-ejecutar': 'buscar', 'onedrive-estado': 'buscar', 'onedrive-conectar': 'buscar',
-  'renombrar-listar': 'renombrar', 'leer-archivo': 'renombrar', 'ocr-imagen': 'renombrar', 'renombrar-aplicar': 'renombrar',
+  'renombrar-listar': 'renombrar', 'renombrar-ejecutar': 'renombrar', 'renombrar-detener': 'renombrar',
+  'pick-pdfs': 'renombrar',
 }
 const SIN_SESION = new Set(['sesion-estado', 'sesion-entrar', 'sesion-crear-admin'])
 const manejarOriginal = ipcMain.handle.bind(ipcMain)
@@ -478,7 +479,7 @@ ipcMain.handle('onedrive-conectar', async (e, enlace) => {
   return { conectado: oneDrive.nombre }
 })
 
-ipcMain.handle('buscar-ejecutar', async (e, { excel, carpetas, origen }) => {
+ipcMain.handle('buscar-ejecutar', async (e, { excel, carpetas, origen, destino, formato }) => {
   const avisar = (texto, hecho = null, total = null, etapa = '') => {
     try { e.sender.send('buscar-progreso', { texto, hecho, total, etapa }) } catch { /* ventana cerrada */ }
   }
@@ -489,14 +490,30 @@ ipcMain.handle('buscar-ejecutar', async (e, { excel, carpetas, origen }) => {
   } else {
     fuente = fuenteLocal(carpetas)
   }
-  return buscarContratos({ excel, fuente, descargas: DOWNLOADS, avisar })
+  return buscarContratos({ excel, fuente, descargas: destino || DOWNLOADS, formato: formato || 'carpeta', avisar })
 })
 
 // ── Renombrar contratos (perfil Contratos) ────────────────────────────────────
+// Igual que el .exe: una carpeta o PDF sueltos, y se mueven solos al terminar
+// cada uno (pedido del usuario, 16/12/2026).
+ipcMain.handle('pick-pdfs', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog({
+    title: 'Selecciona los contratos (PDF)',
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    properties: ['openFile', 'multiSelections'],
+  })
+  return canceled ? [] : filePaths
+})
 ipcMain.handle('renombrar-listar', (_e, carpeta) => listarPdfs(carpeta))
-ipcMain.handle('leer-archivo', (_e, ruta) => readFileSync(ruta))
-ipcMain.handle('ocr-imagen', (_e, bytes) => ocrImagen(bytes, resourcePath('tessdata')))
-ipcMain.handle('renombrar-aplicar', (_e, { carpeta, filas }) => aplicar(carpeta, filas))
+let renombrando = false
+ipcMain.handle('renombrar-ejecutar', async (e, pdfs) => {
+  if (renombrando) throw new Error('Ya se está renombrando otro grupo de contratos.')
+  renombrando = true
+  const avisar = (p) => { try { e.sender.send('renombrar-progreso', p) } catch { /* ventana cerrada */ } }
+  try {
+    return await renombrar(pdfs, programasOcr(resourcePath('ocr')), avisar)
+  } finally { renombrando = false }
+})
+ipcMain.handle('renombrar-detener', () => { pedirDetener(); return true })
 
-app.on('before-quit', () => { cerrarOcr() })
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

@@ -14,6 +14,8 @@ export default function BuscarView() {
   const [enlace, setEnlace] = useState('')
   const [conectado, setConectado] = useState('')
   const [conectando, setConectando] = useState(false)
+  const [destino, setDestino] = useState('')      // '' = Descargas
+  const [formato, setFormato] = useState('carpeta')
 
   useEffect(() => window.api.onBuscarProgreso((p) => setProgreso(typeof p === 'string' ? { texto: p } : p)), [])
   // Con un enlace guardado se conecta sola al abrir la pantalla (si la sesión
@@ -38,10 +40,11 @@ export default function BuscarView() {
     const p = await window.api.pickFolder()
     if (p && !carpetas.includes(p)) setCarpetas([...carpetas, p])
   }
+  const elegirDestino = async () => { const p = await window.api.pickFolder(); if (p) setDestino(p) }
 
   const buscar = async () => {
     setBusy(true); setError(''); setRes(null); setProgreso({ texto: 'Empezando...' })
-    try { setRes(await window.api.buscarEjecutar({ excel, carpetas, origen })) }
+    try { setRes(await window.api.buscarEjecutar({ excel, carpetas, origen, destino, formato })) }
     catch (e) { setError(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')) }
     setBusy(false)
   }
@@ -106,6 +109,30 @@ export default function BuscarView() {
         <p className="text-xs text-white/40">Se revisan también todas las subcarpetas.</p>
       </section>
 
+      <section className="bg-navy-dark border border-navy-light rounded-lg p-4 space-y-3">
+        <div className="text-sm font-medium">3. Entregable</div>
+        <div className="space-y-1">
+          <div className="text-xs text-white/50">¿Dónde se guarda?</div>
+          <div className="flex items-center gap-3">
+            <button onClick={elegirDestino} className="px-3 py-1.5 rounded text-sm border border-navy-light hover:border-gold">Elegir carpeta destino…</button>
+            <span className="text-sm text-white/70 truncate">{destino ? destino : 'Descargas (predeterminado)'}</span>
+            {destino && <button onClick={() => setDestino('')} className="text-white/40 hover:text-red-400 text-sm">× quitar</button>}
+          </div>
+        </div>
+        <div className="space-y-1">
+          <div className="text-xs text-white/50">¿En qué formato?</div>
+          <div className="flex gap-4 text-sm">
+            <label className="flex items-center gap-1.5"><input type="radio" checked={formato === 'carpeta'} onChange={() => setFormato('carpeta')} /> 📁 Carpeta con los PDF</label>
+            <label className="flex items-center gap-1.5"><input type="radio" checked={formato === 'zip'} onChange={() => setFormato('zip')} /> 🗜 ZIP (un solo archivo)</label>
+          </div>
+        </div>
+        <p className="text-xs text-white/40">
+          {formato === 'zip'
+            ? 'Se crea la carpeta y además un .zip con todo (PDF + reporte) para enviar en un solo archivo.'
+            : 'Se crea una carpeta con los PDF, el reporte y el log.'}
+        </p>
+      </section>
+
       <div className="flex items-center gap-4">
         <button onClick={buscar} disabled={busy || !excel || (origen === 'local' ? !carpetas.length : !conectado)}
           className="px-5 py-2 rounded text-sm bg-gold text-navy font-semibold hover:bg-gold-hover disabled:opacity-50">
@@ -147,8 +174,9 @@ export default function BuscarView() {
             <Dato n={res.sinDni} t="DNI no encontrado" color="text-red-400" />
           </div>
           <p className="text-xs text-white/50">{res.pdfsRevisados} PDF revisados · {res.copiados} copiados</p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button onClick={() => window.api.openPath(res.destino)} className="px-3 py-1.5 rounded text-sm border border-navy-light hover:border-gold">Abrir carpeta</button>
+            {res.zip && <button onClick={() => window.api.openPath(res.zip)} className="px-3 py-1.5 rounded text-sm border border-gold text-gold hover:bg-gold hover:text-navy">Abrir ZIP de entrega</button>}
             <button onClick={() => window.api.openPath(res.destino + '\\REPORTE_EXTRACCION.xlsx')} className="px-3 py-1.5 rounded text-sm border border-navy-light hover:border-gold">Abrir reporte</button>
           </div>
         </section>

@@ -6,11 +6,12 @@
 // desde el navegador) se enchufa con el mismo par listar()/traer() en
 // onedrive.js, sin tocar esta lógica.
 
-import { existsSync, mkdirSync, writeFileSync } from 'fs'
+import { existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from 'fs'
 import { copyFile, readdir, stat } from 'fs/promises'
 import { basename, extname, join } from 'path'
 import XLSX from 'xlsx'
 import ExcelJS from 'exceljs'
+import PizZip from 'pizzip'
 import {
   ENCONTRADO, SIN_DNI, SIN_FECHA, columna, cruzar, ddmmaaaa, fechaDeCelda, indexar, normalizarDni,
 } from './buscador_nucleo.js'
@@ -71,6 +72,32 @@ function carpetaLibre(base) {
   return destino
 }
 
+function archivoLibre(base, ext) {
+  let ruta = `${base}${ext}`
+  for (let n = 2; existsSync(ruta); n++) ruta = `${base} (${n})${ext}`
+  return ruta
+}
+
+// Mete TODO lo que quedó en la carpeta (PDF + REPORTE + LOG) en un solo .zip
+// para entregar un único archivo. Los PDF ya vienen comprimidos, así que se
+// guardan sin recomprimir (rápido); el resto se comprime.
+function comprimirCarpeta(carpeta, avisar = () => {}) {
+  const zip = new PizZip()
+  const archivos = readdirSync(carpeta, { withFileTypes: true }).filter((e) => e.isFile())
+  let n = 0
+  for (const e of archivos) {
+    const comprimido = !/\.pdf$/i.test(e.name)
+    zip.file(e.name, readFileSync(join(carpeta, e.name)), {
+      compression: comprimido ? 'DEFLATE' : 'STORE',
+    })
+    n++
+    avisar(`Comprimiendo ${n} de ${archivos.length}...`, n, archivos.length, 'Armando ZIP')
+  }
+  const destinoZip = archivoLibre(carpeta, '.zip')
+  writeFileSync(destinoZip, zip.generate({ type: 'nodebuffer' }))
+  return destinoZip
+}
+
 async function escribirReporte(ruta, resumen, lista) {
   const libro = new ExcelJS.Workbook()
   const rojo = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFC7CE' } }
@@ -103,7 +130,7 @@ async function escribirReporte(ruta, resumen, lista) {
   await libro.xlsx.writeFile(ruta)
 }
 
-export async function buscarContratos({ excel, fuente, descargas, avisar = () => {} }) {
+export async function buscarContratos({ excel, fuente, descargas, formato = 'carpeta', avisar = () => {} }) {
   avisar('Leyendo Excel...')
   const lista = leerListaExcel(excel)
   avisar('Buscando PDF en el origen...')
@@ -142,6 +169,12 @@ export async function buscarContratos({ excel, fuente, descargas, avisar = () =>
   avisar('Generando reporte...')
   await escribirReporte(join(destino, 'REPORTE_EXTRACCION.xlsx'), resumen, lista)
 
+  let zip = null
+  if (formato === 'zip') {
+    avisar('Armando el ZIP de entrega...')
+    zip = comprimirCarpeta(destino, avisar)
+  }
+
   const noEncontrados = cruce.filter((t) => t.estado !== ENCONTRADO)
   const res = {
     trabajadores: cruce.length,
@@ -149,7 +182,7 @@ export async function buscarContratos({ excel, fuente, descargas, avisar = () =>
     noEncontrados: noEncontrados.length,
     sinDni: noEncontrados.filter((t) => t.estado === SIN_DNI).length,
     sinFecha: noEncontrados.filter((t) => t.estado === SIN_FECHA).length,
-    copiados, pdfsRevisados: pdfs, destino,
+    copiados, pdfsRevisados: pdfs, destino, zip,
   }
   const ahora = new Date()
   const lineas = [
@@ -157,6 +190,7 @@ export async function buscarContratos({ excel, fuente, descargas, avisar = () =>
     `Excel: ${excel}`,
     `Origen: ${fuente.descripcion}`,
     `Destino: ${destino}`,
+    ...(zip ? [`ZIP de entrega: ${zip}`] : []),
     'Criterio: DNI + fecha Renov_Desde',
     `PDFs revisados en origen: ${pdfs}`,
     `Trabajadores en Excel: ${res.trabajadores}`,
